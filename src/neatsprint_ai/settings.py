@@ -60,5 +60,22 @@ class Settings(ServiceSettings):
             code.strip() for code in self.ai_service_permissions.split(",") if code.strip()
         )
 
+    # Embeddings and retrieval (P3-T02/T03).
+    embedding_provider: str = "stub"
+    embedding_dimension: int = 384
+    embedding_chunk_chars: int = 900
+    embedding_chunk_overlap: int = 120
+    ai_search_limit: int = 8
+    ai_search_min_score: float = 0.15
+    # Sources the library accepts; a document from anywhere else is refused, so a caller cannot
+    # invent a source that skips a permission check.
+    ai_document_sources: str = "task.item,task.comment,worklog.entry,chat.message"
+
+    @property
+    def document_source_set(self) -> frozenset[str]:
+        return frozenset(
+            source.strip() for source in self.ai_document_sources.split(",") if source.strip()
+        )
+
 
 settings = Settings()

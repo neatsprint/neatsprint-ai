@@ -42,3 +42,10 @@ class SwitchOut(BaseModel):
     daily_requests: int | None = None
     monthly_tokens: int | None = None
     disabled_reason: str | None = None
+
+
+class SearchRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    limit: int | None = Field(default=None, ge=1, le=50)
+    min_score: float | None = Field(default=None, ge=0.0, le=1.0)
+    sources: list[str] | None = None

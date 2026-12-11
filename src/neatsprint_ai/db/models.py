@@ -12,11 +12,13 @@ from datetime import date, datetime
 
 from neatsprint_lib.db import Base, TenantMixin, TimestampMixin
 from neatsprint_lib.ids import new_id
+from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
     BigInteger,
     Boolean,
     Date,
     DateTime,
+    ForeignKey,
     Integer,
     String,
     Text,
@@ -97,3 +99,56 @@ class AiTenantState(Base, TenantMixin, TimestampMixin):
     updated_by: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
     disabled_reason: Mapped[str | None] = mapped_column(Text)
     disabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AiDocument(Base, TenantMixin, TimestampMixin):
+    """A permitted unit of text that may be retrieved (`P3-T02`).
+
+    `required_permission` is the single right a reader needs to see this document. Retrieval
+    filters on the intersection of the caller's and the service's permissions, so a document is
+    only ever reachable by someone who could open the underlying item in the product.
+    """
+
+    __tablename__ = "ai_documents"
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id", "source", "source_id", name="uq_ai_documents_source"
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=new_id
+    )
+    source: Mapped[str] = mapped_column(String(40), nullable=False)
+    source_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    project_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    title: Mapped[str] = mapped_column(String(300), nullable=False, default="")
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    required_permission: Mapped[str] = mapped_column(String(64), nullable=False)
+    embedding_model: Mapped[str | None] = mapped_column(String(64))
+    embedded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AiChunk(Base, TenantMixin, TimestampMixin):
+    """One embedded slice of a document; the unit vector search returns."""
+
+    __tablename__ = "ai_chunks"
+    __table_args__ = (
+        UniqueConstraint("document_id", "index", name="uq_ai_chunks_document_index"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=new_id
+    )
+    document_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("ai_documents.id", name="fk_ai_chunks_document_id_ai_documents"),
+        nullable=False,
+    )
+    index: Mapped[int] = mapped_column(Integer, nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    embedding: Mapped[list[float]] = mapped_column(Vector(384), nullable=False)
+    embedding_model: Mapped[str] = mapped_column(String(64), nullable=False)
