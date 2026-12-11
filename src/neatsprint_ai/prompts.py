@@ -34,17 +34,22 @@ class Prompt:
 PROMPTS: dict[str, Prompt] = {
     "ask": Prompt(
         id="ask",
-        version="2",
+        version="3",
         description="Answer a question over the caller's permitted project data.",
         permission="ai:use",
         template=(
             "Answer the user's question using only the numbered sources below. Cite the sources "
-            "you use as [1], [2] at the end of the sentence they support. If the sources do not "
-            "contain the answer, say what is missing.\n\n"
+            "you use as [1], [2] at the end of the sentence they support, and only when numbered "
+            "sources exist. If the sources do not "
+            "contain the answer, say what is missing. If no project data has been indexed, say "
+            "exactly that instead of listing unrelated sources, and never invent a project.\n"
+            "When facts are supplied below, they are computed by the platform: use their numbers "
+            "as given and do not recalculate or second-guess them.\n\n"
             "Sources:\n{context}\n\n"
+            "Facts from the system (numbers are authoritative):\n{facts}\n\n"
             "Question: {question}"
         ),
-        variables=("context", "question"),
+        variables=("context", "question", "facts"),
     ),
     "work_summary": Prompt(
         id="work_summary",

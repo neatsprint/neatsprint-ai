@@ -40,7 +40,14 @@ from neatsprint_ai.services.citations import (
     context_block,
 )
 from neatsprint_ai.services.confirm import assert_confirmable, create_item_body
+from neatsprint_ai.services.directory import resolve_names
 from neatsprint_ai.services.drafts import parse_backlog_draft
+from neatsprint_ai.services.insights import (
+    facts_block,
+    fetch_project_time,
+    resolve_project,
+    wants_time_facts,
+)
 from neatsprint_ai.services.library import search_library
 from neatsprint_ai.services.library_store import SqlLibraryStore
 from neatsprint_ai.services.orchestrator import (
@@ -88,6 +95,39 @@ def provider_for(request: Request, principal: Principal, *, streaming: bool = Fa
             provider, f"neatsprint-{principal.tenant_id}-{principal.user_id}"
         )
     return provider
+
+
+async def project_facts(
+    request: Request, principal: Principal, scope: CallScope, question: str
+) -> tuple[str, dict[str, object] | None]:
+    """Computed numbers for a question that asks for time totals, when a project is named.
+
+    Aggregates are never left to the model: the platform computes them, the caller must hold
+    `work:log:view_team`, and the model only phrases the result.
+    """
+    if not wants_time_facts(question):
+        return "(none)", None
+    settings = request.app.state.settings
+    project = await resolve_project(
+        settings, caller_token=caller_token(request), question=question
+    )
+    if project is None:
+        return "(none)", None
+    scope.require("work:log:view_team")
+    service_token = settings.service_token or settings.bootstrap_token or ""
+    totals = await fetch_project_time(
+        settings,
+        service_token=service_token,
+        tenant_id=str(principal.tenant_id),
+        project=project,
+        question=question,
+    )
+    names = await resolve_names(
+        settings,
+        tenant_id=str(principal.tenant_id),
+        user_ids=[user.user_id for user in totals.users],
+    )
+    return facts_block(totals, names), totals.payload(names)
 
 
 def scope_of(request: Request, principal: Principal) -> CallScope:
@@ -152,6 +192,10 @@ async def ask(
         )
     scope.require(prompt.permission)
     citations = await grounded(request, scope, session, payload.question)
+    facts, fact_payload = await project_facts(request, principal, scope, payload.question)
+    context_text = context_block(citations)
+    if not citations and fact_payload is not None:
+        context_text = "(no indexed documents; the facts below answer the question)"
     try:
         answer = await answer_question(
             scope=scope,
@@ -160,7 +204,7 @@ async def ask(
             provider=provider_for(request, principal),
             store=SqlAiStore(session),
             settings=request.app.state.settings,
-            values={"context": context_block(citations)},
+            values={"context": context_text, "facts": facts},
             request_id=getattr(request.state, "request_id", None),
             sources=tuple(str(citation.document_id) for citation in citations),
         )
@@ -169,6 +213,8 @@ async def ask(
     await session.commit()
     data = answer.payload()
     data["citations"] = citations_payload(citations)
+    if fact_payload is not None:
+        data["facts"] = fact_payload
     return envelope(request, data)
 
 
@@ -186,6 +232,10 @@ async def ask_stream(
             422, "prompt_not_allowed", "This endpoint only accepts the 'ask' prompt."
         )
     citations = await grounded(request, scope, session, payload.question)
+    facts, fact_payload = await project_facts(request, principal, scope, payload.question)
+    context_text = context_block(citations)
+    if not citations and fact_payload is not None:
+        context_text = "(no indexed documents; the facts below answer the question)"
     provider = provider_for(request, principal, streaming=True)
     settings = request.app.state.settings
     # Everything that can fail with a normal status code happens before the stream starts, so a
@@ -196,7 +246,7 @@ async def ask_stream(
         prompt_id=prompt.id,
         store=SqlAiStore(session),
         settings=settings,
-        values={"context": context_block(citations)},
+        values={"context": context_text, "facts": facts},
     )
     if not hasattr(provider, "stream"):
         raise ApiError(
@@ -235,6 +285,8 @@ async def ask_stream(
         await session.commit()
         done = answer.payload()
         done["citations"] = citations_payload(citations)
+        if fact_payload is not None:
+            done["facts"] = fact_payload
         yield streaming.done(done)
 
     return StreamingResponse(

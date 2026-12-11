@@ -21,14 +21,18 @@ from neatsprint_ai.services.library_store import Hit
 from neatsprint_ai.services.worklog_client import Entry, format_entries
 
 
-def _hit(title: str = "AUTH-12", snippet: str = "login fails for SSO users") -> Hit:
+def _hit(
+    title: str = "AUTH-12",
+    snippet: str = "login fails for SSO users",
+    score: float = 0.8,
+) -> Hit:
     return Hit(
         document_id=uuid4(),
         source="task.item",
         source_id=uuid4(),
         title=title,
         snippet=snippet,
-        score=0.8,
+        score=score,
         permission="task:item:view",
     )
 

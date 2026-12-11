@@ -61,6 +61,7 @@ class Settings(ServiceSettings):
     # Cross-service reads used by summaries and drafts (P3-T06/T07).
     worklog_internal_url: str = "http://neatsprint-worklog:8000"
     task_internal_url: str = "http://neatsprint-task:8000"
+    iam_internal_url: str = "http://neatsprint-iam:8000"
     ai_service_http_timeout_seconds: float = 5.0
     ai_summary_max_entries: int = 200
     ai_draft_ttl_minutes: int = 60
@@ -69,7 +70,7 @@ class Settings(ServiceSettings):
     # and the caller's permissions, so leaving one out here disables that capability everywhere.
     # `report:productivity:view` is deliberately absent until reports expose an internal route.
     ai_service_permissions: str = (
-        "ai:use,task:item:view,task:item:create,team:team:view,work:log:view_own,chat:channel:view"
+        "ai:use,task:item:view,task:item:create,team:team:view,work:log:view_own,work:log:view_team,chat:channel:view"
     )
 
     @property
