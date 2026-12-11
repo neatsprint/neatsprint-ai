@@ -1,29 +1,30 @@
-"""The answer pipeline (`P3-T01`, `P3-T04`, `P3-T09`, `P3-T10`, `P3-T11`).
+"""The answer pipeline (`P3-T01`, `P3-T04`, `P3-T05`, `P3-T09`, `P3-T10`, `P3-T11`).
 
-One function owns the order of operations, because the order *is* the guarantee:
+One place owns the order of operations, because the order *is* the guarantee:
 
 1. global switch, then the tenant switch;
 2. prompt selection and the on-behalf-of permission check;
-3. scrub the prompt;
+3. scrub every supplied variable;
 4. quota check against the ledger (before any spend);
-5. call the provider;
+5. call the provider (once, or streamed);
 6. scrub the answer;
 7. write the audit entry and the usage row together.
 
-Nothing here touches HTTP or SQLAlchemy types, so the whole sequence is unit-testable with a stub
-provider and an in-memory store.
+`prepare` and `finish` are separate so the streaming path can emit tokens between them while
+keeping identical checks; nothing here touches HTTP or SQLAlchemy types.
 """
 
 from __future__ import annotations
 
 import time
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
 from neatsprint_lib.errors import ApiError
 
-from neatsprint_ai.prompts import get_prompt, render
+from neatsprint_ai.prompts import Prompt, get_prompt, render
 from neatsprint_ai.providers.base import ChatMessage, Completion, Provider, estimate_tokens
 from neatsprint_ai.services import quota
 from neatsprint_ai.services.pii import scrub
@@ -68,6 +69,17 @@ class Answer:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class Prepared:
+    """Everything checked and scrubbed, ready to spend money on."""
+
+    prompt: Prompt
+    messages: list[ChatMessage]
+    tools: tuple[str, ...]
+    redactions: int
+    started: float
+
+
 def policy_for(settings: Settings, tenant: object) -> quota.QuotaPolicy:
     """Tenant overrides win; the deployment defaults apply otherwise.
 
@@ -86,18 +98,16 @@ def policy_for(settings: Settings, tenant: object) -> quota.QuotaPolicy:
     )
 
 
-async def answer_question(
+async def prepare(
     *,
     scope: CallScope,
     question: str,
     prompt_id: str,
-    provider: Provider,
     store: AiStore,
     settings: Settings,
     values: dict[str, str] | None = None,
-    request_id: str | None = None,
     now: datetime | None = None,
-) -> Answer:
+) -> Prepared:
     moment = now or datetime.now(tz=UTC)
     if not settings.ai_enabled:
         raise ApiError(409, "ai_disabled", "The AI assistant is switched off platform-wide.")
@@ -125,27 +135,46 @@ async def answer_question(
             f"Questions are limited to {settings.ai_max_prompt_chars} characters.",
         )
 
-    messages: list[ChatMessage] = render(prompt, cleaned)
+    messages = render(prompt, cleaned)
     estimated = sum(estimate_tokens(message.content) for message in messages)
-    limits = policy_for(settings, tenant)
     quota.enforce(
-        limits,
+        policy_for(settings, tenant),
         user_today=await store.user_totals(scope.tenant_id, scope.user_id, moment.date()),
         tenant_month=await store.tenant_totals(scope.tenant_id, quota.month_start(moment)),
         estimated_tokens=estimated,
     )
-
-    tools = allowed_tools(scope)
-    started = time.perf_counter()
-    completion: Completion = await provider.complete(
-        messages, max_tokens=settings.llm_max_output_tokens
+    return Prepared(
+        prompt=prompt,
+        messages=messages,
+        tools=allowed_tools(scope),
+        redactions=redactions,
+        started=time.perf_counter(),
     )
-    latency_ms = int((time.perf_counter() - started) * 1000)
 
-    answer = scrub(completion.text)
+
+async def finish(
+    *,
+    prepared: Prepared,
+    text: str,
+    usage: Completion | None,
+    scope: CallScope,
+    provider_name: str,
+    store: AiStore,
+    settings: Settings,
+    request_id: str | None,
+    sources: tuple[str, ...] = (),
+) -> Answer:
+    """Scrub the answer, price it, and write the audit and usage rows."""
+    latency_ms = int((time.perf_counter() - prepared.started) * 1000)
+    answer = scrub(text)
+    prompt_tokens = usage.prompt_tokens if usage else estimate_tokens(
+        "".join(message.content for message in prepared.messages)
+    )
+    completion_tokens = usage.completion_tokens if usage else estimate_tokens(text)
+    model = usage.model if usage else provider_name
     cost = quota.cost_micros(
-        completion.prompt_tokens,
-        completion.completion_tokens,
+        prompt_tokens,
+        completion_tokens,
         input_per_mtok=settings.llm_price_input_per_mtok,
         output_per_mtok=settings.llm_price_output_per_mtok,
     )
@@ -154,33 +183,119 @@ async def answer_question(
             tenant_id=scope.tenant_id,
             user_id=scope.user_id,
             request_id=request_id,
-            action=prompt.id,
-            prompt_version=prompt.version,
-            provider=provider.name,
-            model=completion.model,
-            prompt=messages[-1].content,
+            action=prepared.prompt.id,
+            prompt_version=prepared.prompt.version,
+            provider=provider_name,
+            model=model,
+            prompt=prepared.messages[-1].content,
             response=answer.text,
-            sources=(),
-            tools=tools,
-            prompt_tokens=completion.prompt_tokens,
-            completion_tokens=completion.completion_tokens,
+            sources=sources,
+            tools=prepared.tools,
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
             cost_micros=cost,
             latency_ms=latency_ms,
-            redactions=redactions + answer.redactions,
+            redactions=prepared.redactions + answer.redactions,
         )
     )
     return Answer(
         text=answer.text,
-        action=prompt.id,
-        prompt_version=prompt.version,
-        provider=provider.name,
-        model=completion.model,
-        prompt_tokens=completion.prompt_tokens,
-        completion_tokens=completion.completion_tokens,
+        action=prepared.prompt.id,
+        prompt_version=prepared.prompt.version,
+        provider=provider_name,
+        model=model,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
         cost_micros=cost,
-        redactions=redactions + answer.redactions,
-        tools=tools,
-        sources=(),
+        redactions=prepared.redactions + answer.redactions,
+        tools=prepared.tools,
+        sources=sources,
         audit_id=audit_id,
         latency_ms=latency_ms,
     )
+
+
+async def answer_question(
+    *,
+    scope: CallScope,
+    question: str,
+    prompt_id: str,
+    provider: Provider,
+    store: AiStore,
+    settings: Settings,
+    values: dict[str, str] | None = None,
+    request_id: str | None = None,
+    now: datetime | None = None,
+    sources: tuple[str, ...] = (),
+) -> Answer:
+    prepared = await prepare(
+        scope=scope,
+        question=question,
+        prompt_id=prompt_id,
+        store=store,
+        settings=settings,
+        values=values,
+        now=now,
+    )
+    completion = await provider.complete(
+        prepared.messages, max_tokens=settings.llm_max_output_tokens
+    )
+    return await finish(
+        prepared=prepared,
+        text=completion.text,
+        usage=completion,
+        scope=scope,
+        provider_name=provider.name,
+        store=store,
+        settings=settings,
+        request_id=request_id,
+        sources=sources,
+    )
+
+
+async def stream_question(
+    *,
+    scope: CallScope,
+    question: str,
+    prompt_id: str,
+    streamer: AsyncIterator[str],
+    provider_name: str,
+    store: AiStore,
+    settings: Settings,
+    values: dict[str, str] | None = None,
+    request_id: str | None = None,
+    now: datetime | None = None,
+    sources: tuple[str, ...] = (),
+    prepared: Prepared | None = None,
+) -> AsyncIterator[str]:
+    """Yield answer chunks, then write the audit row once the answer is complete.
+
+    The audit write happens in `finally`, so a client that disconnects mid-stream still leaves a
+    record of what was sent to the provider (and what was returned before the disconnect).
+    """
+    prepared = prepared or await prepare(
+        scope=scope,
+        question=question,
+        prompt_id=prompt_id,
+        store=store,
+        settings=settings,
+        values=values,
+        now=now,
+    )
+    collected: list[str] = []
+    try:
+        async for chunk in streamer:
+            collected.append(chunk)
+            yield chunk
+    finally:
+        await finish(
+            prepared=prepared,
+            text="".join(collected),
+            usage=None,
+            scope=scope,
+            provider_name=provider_name,
+            store=store,
+            settings=settings,
+            request_id=request_id,
+            sources=sources,
+        )

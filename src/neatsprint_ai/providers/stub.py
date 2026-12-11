@@ -7,6 +7,8 @@ to exercise scrubbing, quotas, audit and the UI, not to produce useful prose.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 from neatsprint_ai.providers.base import ChatMessage, Completion, estimate_tokens
 
 STUB_PREFIX = "[stub] "
@@ -38,3 +40,12 @@ class StubProvider:
             prompt_tokens=prompt_tokens,
             completion_tokens=estimate_tokens(text),
         )
+
+    async def stream(
+        self, messages: list[ChatMessage], *, max_tokens: int
+    ) -> AsyncIterator[str]:
+        """Stream the stub answer word by word, so SSE plumbing is exercised without a vendor."""
+        completion = await self.complete(messages, max_tokens=max_tokens)
+        words = completion.text.split(" ")
+        for index, word in enumerate(words):
+            yield word if index == 0 else f" {word}"

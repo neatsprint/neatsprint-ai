@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from datetime import date
+from uuid import UUID
+
 from pydantic import BaseModel, Field
 
 
@@ -49,3 +52,18 @@ class SearchRequest(BaseModel):
     limit: int | None = Field(default=None, ge=1, le=50)
     min_score: float | None = Field(default=None, ge=0.0, le=1.0)
     sources: list[str] | None = None
+
+
+class SummaryRequest(BaseModel):
+    from_date: date | None = None
+    to_date: date | None = None
+    focus: str | None = Field(default=None, max_length=200)
+
+
+class DraftRequest(BaseModel):
+    brief: str = Field(min_length=3, max_length=2000)
+    project_id: UUID | None = None
+
+
+class ConfirmRequest(BaseModel):
+    project_id: UUID | None = None

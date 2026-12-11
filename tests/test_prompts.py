@@ -22,11 +22,13 @@ def test_unknown_prompt_is_a_404() -> None:
 
 
 def test_render_puts_the_system_prompt_first_and_names_the_version() -> None:
-    messages = render(get_prompt("ask"), {"question": "What did I finish?"})
+    messages = render(
+        get_prompt("ask"), {"question": "What did I finish?", "context": "(no sources)"}
+    )
     assert messages[0].role == "system"
     assert messages[0].content == SYSTEM_PROMPT
     assert messages[1].role == "user"
-    assert "[prompt ask v1]" in messages[1].content
+    assert "[prompt ask v2]" in messages[1].content
     assert "What did I finish?" in messages[1].content
 
 

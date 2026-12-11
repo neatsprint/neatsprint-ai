@@ -3,8 +3,8 @@
 AI service for NeatSprint: a permission-mirroring assistant that answers questions over the data
 the *caller* may see, with every prompt and answer audited.
 
-Status: **P3 safety rails + retrieval** (`P3-T01`–`T04`, `T09`, `T10`, `T11`). Summaries and the
-backlog assistant land in the core-value wave (`P3-T05`–`T07`).
+Status: **P3 core value** (`P3-T01`–`T07`, `T09`–`T11`): grounded answers with citations and SSE
+streaming, work summaries, standup drafts, and confirmation-gated backlog drafts.
 
 ## Guarantees
 
@@ -26,6 +26,13 @@ backlog assistant land in the core-value wave (`P3-T05`–`T07`).
 | :--- | :--- | :--- | :--- |
 | `POST` | `/ask` | `ai:use` + the prompt's own permission | Ask a question; writes one audit row |
 | `POST` | `/search` | `ai:use` | Vector search over indexed text, permission-filtered |
+| `POST` | `/ask/stream` | `ai:use` | The same answer as server-sent events |
+| `POST` | `/summaries/work` | `work:log:view_own` | Summary of my own logged work |
+| `POST` | `/summaries/standup` | `work:log:view_own` | My daily scrum draft |
+| `POST` | `/drafts/backlog-item` | `task:item:create` | Draft an item; nothing is written |
+| `GET` | `/actions/{id}` | `ai:use` | My own draft |
+| `POST` | `/actions/{id}/confirm` | `task:item:create` | Create the item with my own token |
+| `POST` | `/actions/{id}/discard` | `ai:use` | Drop my draft |
 | `GET` | `/prompts` | `ai:use` | Prompts this caller may use (no template text) |
 | `GET` | `/usage` | `ai:use` | Today's requests/tokens and the workspace month |
 | `GET` | `/audit` | `ai:audit:view` | Audit log, newest first, paged |
