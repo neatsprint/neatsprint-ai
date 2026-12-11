@@ -8,6 +8,7 @@ scrubbing, quotas, audit — exercisable offline.
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
@@ -42,12 +43,29 @@ class ProviderError(Exception):
 class Provider(Protocol):
     """Minimal contract every provider implements."""
 
-    name: str
-    model: str
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def model(self) -> str: ...
 
     async def complete(
         self, messages: list[ChatMessage], *, max_tokens: int
     ) -> Completion: ...
+
+
+class StreamingProvider(Protocol):
+    """A provider that can also deliver the answer incrementally (`P3-T05` SSE)."""
+
+    @property
+    def name(self) -> str: ...
+
+    @property
+    def model(self) -> str: ...
+
+    def stream(
+        self, messages: list[ChatMessage], *, max_tokens: int
+    ) -> AsyncIterator[str]: ...
 
 
 def estimate_tokens(text: str) -> int:

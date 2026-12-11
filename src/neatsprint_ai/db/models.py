@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from neatsprint_lib.db import Base, TenantMixin, TimestampMixin
 from neatsprint_lib.ids import new_id
@@ -152,3 +153,26 @@ class AiChunk(Base, TenantMixin, TimestampMixin):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     embedding: Mapped[list[float]] = mapped_column(Vector(384), nullable=False)
     embedding_model: Mapped[str] = mapped_column(String(64), nullable=False)
+
+
+class AiAction(Base, TenantMixin, TimestampMixin):
+    """A draft the assistant produced and the user has not yet accepted (`P3-T07`).
+
+    The AI never writes. A draft is stored here with an expiry, and only its creator can confirm
+    it; the write itself is made with the creator's own token, so the target service still applies
+    its own permission check.
+    """
+
+    __tablename__ = "ai_actions"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True), primary_key=True, default=new_id
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="DRAFT")
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    audit_id: Mapped[uuid.UUID | None] = mapped_column(PG_UUID(as_uuid=True))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    confirmed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

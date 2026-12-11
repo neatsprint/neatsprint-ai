@@ -21,8 +21,15 @@ class Settings(ServiceSettings):
     # platform, so local development and CI exercise the full pipeline without a vendor.
     llm_provider: str = "stub"
     llm_model: str | None = None
+    # Base URL for `openai-compatible` (OpenAI, Azure, DeepSeek, vLLM, the development endpoint).
+    llm_base_url: str | None = None
+    llm_temperature: float = 0.2
+    llm_user_agent: str = "neatsprint-ai"
+    # Send `x-opencode-session` (documented by OpenCode Go; ignored by other vendors) so the
+    # development endpoint can route and cache per conversation.
+    llm_send_session_header: bool = True
     llm_timeout_seconds: float = 30.0
-    llm_max_output_tokens: int = 800
+    llm_max_output_tokens: int = 1600
     openai_api_key: str | None = None
     anthropic_api_key: str | None = None
     gemini_api_key: str | None = None
@@ -47,11 +54,22 @@ class Settings(ServiceSettings):
     ai_audit_retention_days: int = 365
     ai_audit_page_size: int = 50
 
+    # Retrieval grounding for answers (P3-T05).
+    ai_context_limit: int = 5
+    ai_context_chars: int = 1200
+
+    # Cross-service reads used by summaries and drafts (P3-T06/T07).
+    worklog_internal_url: str = "http://neatsprint-worklog:8000"
+    task_internal_url: str = "http://neatsprint-task:8000"
+    ai_service_http_timeout_seconds: float = 5.0
+    ai_summary_max_entries: int = 200
+    ai_draft_ttl_minutes: int = 60
+
     # The AI service account's own permissions (P3-T04). A tool needs the intersection of these
     # and the caller's permissions, so leaving one out here disables that capability everywhere.
     # `report:productivity:view` is deliberately absent until reports expose an internal route.
     ai_service_permissions: str = (
-        "ai:use,task:item:view,team:team:view,work:log:view_own,chat:channel:view"
+        "ai:use,task:item:view,task:item:create,team:team:view,work:log:view_own,chat:channel:view"
     )
 
     @property

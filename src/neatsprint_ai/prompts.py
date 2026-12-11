@@ -1,4 +1,4 @@
-"""Prompt registry (`P3-T01`).
+"""Prompt registry (`P3-T01`, `P3-T05`, `P3-T07`).
 
 Prompts are code, not data: each entry carries its version, the permission that lets a caller use
 it, and the variables it needs. Version and permission travelling with the text means a prompt
@@ -34,18 +34,28 @@ class Prompt:
 PROMPTS: dict[str, Prompt] = {
     "ask": Prompt(
         id="ask",
-        version="1",
+        version="2",
         description="Answer a question over the caller's permitted project data.",
         permission="ai:use",
-        template="Question from the user:\n{question}",
-        variables=("question",),
+        template=(
+            "Answer the user's question using only the numbered sources below. Cite the sources "
+            "you use as [1], [2] at the end of the sentence they support. If the sources do not "
+            "contain the answer, say what is missing.\n\n"
+            "Sources:\n{context}\n\n"
+            "Question: {question}"
+        ),
+        variables=("context", "question"),
     ),
     "work_summary": Prompt(
         id="work_summary",
         version="1",
         description="Summarise the caller's own logged work for a period.",
         permission="work:log:view_own",
-        template="Summarise the work below for the {period} period.\n\n{entries}",
+        template=(
+            "Summarise the work below for the {period} period in at most five sentences: what was "
+            "done, what is still open, and anything that looks blocked. Cite item ids where the "
+            "data provides them.\n\n{entries}"
+        ),
         variables=("period", "entries"),
     ),
     "standup": Prompt(
@@ -54,9 +64,25 @@ PROMPTS: dict[str, Prompt] = {
         description="Draft a daily scrum post from the caller's own work.",
         permission="work:log:view_own",
         template=(
-            "Draft yesterday/today/blockers from this activity. Use plain sentences.\n\n{activity}"
+            "Draft a short daily scrum post from the activity below, with exactly these three "
+            "headings: Yesterday, Today, Blockers. One line each, plain sentences, no invented "
+            "detail.\n\n{activity}"
         ),
         variables=("activity",),
+    ),
+    "backlog_draft": Prompt(
+        id="backlog_draft",
+        version="1",
+        description="Draft a backlog item for the user to confirm before it is written.",
+        permission="task:item:create",
+        template=(
+            "Draft one backlog item from this request. Reply with JSON only, no prose, shape: "
+            '{{"title": string (<= 120 chars), "description": string (markdown, <= 1200 chars), '
+            '"acceptance_criteria": [string], "estimate_points": number|null, '
+            '"priority": "LOW"|"MEDIUM"|"HIGH"|"URGENT"}}.\n\n'
+            "Request: {brief}"
+        ),
+        variables=("brief",),
     ),
 }
 
@@ -64,9 +90,7 @@ PROMPTS: dict[str, Prompt] = {
 def get_prompt(prompt_id: str) -> Prompt:
     prompt = PROMPTS.get(prompt_id)
     if prompt is None:
-        raise ApiError(
-            404, "prompt_unknown", f"'{prompt_id}' is not a known prompt."
-        )
+        raise ApiError(404, "prompt_unknown", f"'{prompt_id}' is not a known prompt.")
     return prompt
 
 
@@ -74,7 +98,7 @@ def render(prompt: Prompt, values: dict[str, str]) -> list[ChatMessage]:
     """Fill the template and return the provider message list.
 
     Missing variables are a programming error, not a user error: the surface that selected the
-    prompt must supply them, so this fails loudly with a 500-shaped detail.
+    prompt must supply them, so this fails loudly with a 422.
     """
     missing = [name for name in prompt.variables if name not in values]
     if missing:
