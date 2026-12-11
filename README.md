@@ -3,8 +3,8 @@
 AI service for NeatSprint: a permission-mirroring assistant that answers questions over the data
 the *caller* may see, with every prompt and answer audited.
 
-Status: **P3 safety rails** (`P3-T01`, `T04`, `T09`, `T10`, `T11`). Retrieval, summaries and the
-backlog assistant land in the core-value wave (`P3-T02`…`T07`).
+Status: **P3 safety rails + retrieval** (`P3-T01`–`T04`, `T09`, `T10`, `T11`). Summaries and the
+backlog assistant land in the core-value wave (`P3-T05`–`T07`).
 
 ## Guarantees
 
@@ -17,21 +17,32 @@ backlog assistant land in the core-value wave (`P3-T02`…`T07`).
 | Daily request and monthly token caps are enforced *before* spending | `services/quota.py` |
 | Global and per-tenant kill switches; a disabled workspace explains itself | `settings.ai_enabled`, `ai_tenant_state` |
 | Providers are swappable and zero-retention only; no silent vendor fallback | `providers/` |
+| Retrieval returns only documents whose permission the caller and service both hold | `services/library.py`, `services/library_store.py` |
+| Ingestion is idempotent by content hash and deletes purge embeddings immediately | `services/library.py` |
 
 ## Endpoints (`/api/v1/ai`)
 
 | Method | Path | Permission | Purpose |
 | :--- | :--- | :--- | :--- |
 | `POST` | `/ask` | `ai:use` + the prompt's own permission | Ask a question; writes one audit row |
+| `POST` | `/search` | `ai:use` | Vector search over indexed text, permission-filtered |
 | `GET` | `/prompts` | `ai:use` | Prompts this caller may use (no template text) |
 | `GET` | `/usage` | `ai:use` | Today's requests/tokens and the workspace month |
 | `GET` | `/audit` | `ai:audit:view` | Audit log, newest first, paged |
 | `GET` | `/admin/state` | `core:tenant:update` | Workspace switch and any quota overrides |
 | `POST` | `/admin/state` | `core:tenant:update` | Turn the assistant on/off with a reason |
 
+Internal (mounted outside `/api/v1`, `X-Service-Token`, never exposed by the gateway):
+
+| Method | Path | Purpose |
+| :--- | :--- | :--- |
+| `POST` | `/internal/documents` | Index or re-index a permitted document |
+| `DELETE` | `/internal/documents/{source}/{id}?tenant_id=…` | Purge a document and its chunks |
+
 Errors are RFC 7807 problem details with a stable `code`: `ai_disabled`, `ai_quota_exceeded`,
-`ai_scope_denied`, `prompt_unknown`, `question_required`, `question_too_long`,
-`provider_not_configured`, `provider_terms_rejected`, `provider_not_implemented`.
+`ai_scope_denied`, `prompt_unknown`, `question_required`, `question_too_long`, `unknown_source`,
+`document_empty`, `permission_required`, `provider_not_configured`, `provider_terms_rejected`,
+`provider_not_implemented`.
 
 ## Providers
 
@@ -52,6 +63,14 @@ cloud provider: the platform only accepts zero-retention terms.
 `ai_tenant_state` can override both. Cost is `LLM_PRICE_INPUT_PER_MTOK` /
 `LLM_PRICE_OUTPUT_PER_MTOK`, stored as integer micro-USD alongside the tokens, so a cost report is
 a `SUM`, not a reconstruction.
+
+## Retrieval (P3-T02/T03)
+
+Embeddings live in `ai_documents` / `ai_chunks` with a pgvector HNSW cosine index.
+Other services push text through the internal endpoints with the permission a reader needs;
+`POST /ai/search` returns the best chunk per document whose `required_permission` is in the
+caller ∩ service intersection. `EMBEDDING_PROVIDER=stub` hashes tokens into a fixed vector, so the
+pipeline runs offline; changing provider means a re-embed and a new `embedding_dimension`.
 
 ## Local development
 

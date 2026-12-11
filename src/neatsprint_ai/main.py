@@ -18,8 +18,10 @@ from neatsprint_lib.db import check_database, create_engine, create_session_fact
 from neatsprint_lib.errors import install_error_handlers
 from neatsprint_lib.logging import configure_logging
 
+from neatsprint_ai.api.internal import router as internal_router
 from neatsprint_ai.api.router import api_router
 from neatsprint_ai.providers.base import ProviderError
+from neatsprint_ai.providers.embeddings import build_embedder
 from neatsprint_ai.providers.registry import build_provider
 from neatsprint_ai.settings import settings
 
@@ -55,6 +57,12 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         app.state.provider = build_provider(settings)
     except ProviderError:
         app.state.provider = None
+    try:
+        app.state.embedder = build_embedder(
+            provider=settings.embedding_provider, dimension=settings.embedding_dimension
+        )
+    except ProviderError:
+        app.state.embedder = None
     try:
         yield
     finally:
@@ -92,6 +100,7 @@ app.include_router(
     )
 )
 app.include_router(api_router, prefix=f"/api/v1/{settings.api_prefix}")
+app.include_router(internal_router)
 
 
 @app.get("/", include_in_schema=False)

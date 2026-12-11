@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from neatsprint_ai.api.schemas import (
     AskRequest,
+    SearchRequest,
     SwitchOut,
     SwitchRequest,
     UsageOut,
@@ -23,6 +24,8 @@ from neatsprint_ai.api.schemas import (
 from neatsprint_ai.prompts import catalogue, get_prompt
 from neatsprint_ai.providers.base import Provider, ProviderError
 from neatsprint_ai.services import quota
+from neatsprint_ai.services.library import search_library
+from neatsprint_ai.services.library_store import SqlLibraryStore
 from neatsprint_ai.services.orchestrator import answer_question, policy_for
 from neatsprint_ai.services.scope import scope_for
 from neatsprint_ai.services.store import SqlAiStore
@@ -91,6 +94,28 @@ async def ask(
         raise ApiError(503, exc.code, exc.detail) from exc
     await session.commit()
     return envelope(request, answer.payload())
+
+
+@api_router.post("/search", summary="Search permitted project data")
+async def search(
+    payload: SearchRequest,
+    principal: UsePrincipal,
+    request: Request,
+    session: SessionDep,
+) -> dict[str, object]:
+    """Vector search over the indexed library, filtered by the caller's permissions."""
+    scope = scope_for(principal, request.app.state.settings.service_permission_set)
+    outcome = await search_library(
+        store=SqlLibraryStore(session),
+        embedder=request.app.state.embedder,
+        scope=scope,
+        query=payload.query,
+        settings=request.app.state.settings,
+        limit=payload.limit,
+        min_score=payload.min_score,
+        sources=frozenset(payload.sources) if payload.sources else None,
+    )
+    return envelope(request, outcome.payload())
 
 
 @api_router.get("/usage", summary="AI usage for the caller and workspace")
