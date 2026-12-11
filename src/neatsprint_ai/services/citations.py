@@ -46,10 +46,16 @@ def build_citations(
     limit: int,
     chars: int,
 ) -> tuple[Citation, ...]:
-    """Number the hits, trim each snippet, and stop at the configured budget."""
+    """Number the hits, trim each snippet, and stop at the configured budget.
+
+    A zero score means the query and the document share nothing; including such a hit only gives
+    the model unrelated text to cite by mistake, so it is dropped.
+    """
     citations: list[Citation] = []
     used = 0
-    for position, hit in enumerate(hits[:limit], start=1):
+    for hit in hits[:limit]:
+        if hit.score <= 0:
+            continue
         if chars > 0 and used >= chars:
             break
         snippet = hit.snippet.strip()
@@ -58,7 +64,7 @@ def build_citations(
         used += len(snippet)
         citations.append(
             Citation(
-                index=position,
+                index=len(citations) + 1,
                 document_id=hit.document_id,
                 source=hit.source,
                 source_id=hit.source_id,

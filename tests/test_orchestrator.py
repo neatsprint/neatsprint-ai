@@ -81,7 +81,9 @@ async def _run(
         provider=build_provider(settings),
         store=store,
         settings=settings,
-        values=values if values is not None else {"context": "(no sources)"},
+        values=values
+        if values is not None
+        else {"context": "(no sources)", "facts": "(none)"},
         request_id="req-1",
         now=NOW,
     )
@@ -94,7 +96,7 @@ async def test_a_question_answers_and_leaves_one_audit_entry() -> None:
     assert "What is in review?" in answer.text
     assert answer.provider == "stub"
     assert answer.action == "ask"
-    assert answer.prompt_version == "2"
+    assert answer.prompt_version == "3"
     assert answer.audit_id
     assert len(store.drafts) == 1
 
