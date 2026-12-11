@@ -13,11 +13,14 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from neatsprint_lib.api import create_health_router, install_platform_middleware
+from neatsprint_lib.auth import TokenVerifier, install_auth
 from neatsprint_lib.db import check_database, create_engine, create_session_factory
 from neatsprint_lib.errors import install_error_handlers
 from neatsprint_lib.logging import configure_logging
 
 from neatsprint_ai.api.router import api_router
+from neatsprint_ai.providers.base import ProviderError
+from neatsprint_ai.providers.registry import build_provider
 from neatsprint_ai.settings import settings
 
 configure_logging(settings.service_name, settings.log_level, settings.version)
@@ -38,6 +41,20 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         engine = create_engine(settings.database_url)
         app.state.engine = engine
         app.state.session_factory = create_session_factory(engine)
+    if settings.jwks_url:
+        verifier = TokenVerifier(
+            issuer=settings.jwt_issuer,
+            audience=settings.jwt_audience,
+            jwks_url=settings.jwks_url,
+        )
+        install_auth(app, verifier)
+        app.state.token_verifier = verifier
+    # A misconfigured provider must not stop the service from booting: the admin routes and the
+    # audit log stay reachable, and `/ask` answers a clear 503 (ADR-042).
+    try:
+        app.state.provider = build_provider(settings)
+    except ProviderError:
+        app.state.provider = None
     try:
         yield
     finally:
@@ -53,6 +70,7 @@ app = FastAPI(
     redoc_url=None,
     openapi_url=None if settings.is_production else "/openapi.json",
 )
+app.state.settings = settings
 
 app.add_middleware(
     CORSMiddleware,
