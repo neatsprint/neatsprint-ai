@@ -88,7 +88,9 @@ class Settings(ServiceSettings):
     ai_search_min_score: float = 0.15
     # Sources the library accepts; a document from anywhere else is refused, so a caller cannot
     # invent a source that skips a permission check.
-    ai_document_sources: str = "task.item,task.comment,task.project,task.sprint,worklog.entry,chat.message"
+    ai_document_sources: str = (
+        "task.item,task.comment,task.project,task.sprint,worklog.entry,chat.message"
+    )
 
     @property
     def document_source_set(self) -> frozenset[str]:
