@@ -19,6 +19,7 @@ from neatsprint_lib.errors import install_error_handlers
 from neatsprint_lib.logging import configure_logging
 
 from neatsprint_ai.api.internal import router as internal_router
+from neatsprint_ai.api.purge_api import router as purge_router
 from neatsprint_ai.api.router import api_router
 from neatsprint_ai.providers.base import ProviderError
 from neatsprint_ai.providers.embeddings import build_embedder
@@ -101,6 +102,7 @@ app.include_router(
 )
 app.include_router(api_router, prefix=f"/api/v1/{settings.api_prefix}")
 app.include_router(internal_router)
+app.include_router(purge_router)
 
 
 @app.get("/", include_in_schema=False)
