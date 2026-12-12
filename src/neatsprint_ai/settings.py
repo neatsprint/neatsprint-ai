@@ -89,7 +89,7 @@ class Settings(ServiceSettings):
     # Sources the library accepts; a document from anywhere else is refused, so a caller cannot
     # invent a source that skips a permission check.
     ai_document_sources: str = (
-        "task.item,task.comment,task.project,task.sprint,worklog.entry,chat.message"
+        "task.item,task.comment,task.project,task.sprint,worklog.entry,team.team,chat.message"
     )
 
     @property

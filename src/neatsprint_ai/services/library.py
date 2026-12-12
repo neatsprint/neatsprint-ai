@@ -208,5 +208,6 @@ async def search_library(
         limit=limit or settings.ai_search_limit,
         min_score=settings.ai_search_min_score if min_score is None else min_score,
         sources=frozenset(wanted),
+        owner_id=scope.user_id,
     )
     return SearchOutcome(hits=tuple(hits), permissions=permissions)

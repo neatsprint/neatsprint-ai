@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -79,6 +79,7 @@ class LibraryStore(Protocol):
         limit: int,
         min_score: float,
         sources: frozenset[str],
+        owner_id: UUID,
     ) -> list[Hit]: ...
 
 
@@ -205,6 +206,7 @@ class SqlLibraryStore:
         limit: int,
         min_score: float,
         sources: frozenset[str],
+        owner_id: UUID,
     ) -> list[Hit]:
         if not permissions or not sources:
             return []
@@ -226,6 +228,12 @@ class SqlLibraryStore:
                 AiDocument.tenant_id == tenant_id,
                 AiDocument.deleted_at.is_(None),
                 AiDocument.required_permission.in_(tuple(permissions)),
+                # Personal text (a worklog entry) is visible only to its owner; project and
+                # team documents carry no owner and stay governed by their permission.
+                or_(
+                    AiDocument.owner_id.is_(None),
+                    AiDocument.owner_id == owner_id,
+                ),
                 AiDocument.source.in_(tuple(sources)),
                 distance <= 1.0 - min_score,
             )

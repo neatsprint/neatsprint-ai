@@ -31,6 +31,7 @@ class FakeLibrary:
     deleted: list[tuple[str, UUID]] = field(default_factory=list)
     embed_calls: int = 0
     last_permissions: frozenset[str] = frozenset()
+    last_owner: str | None = None
     last_sources: frozenset[str] = frozenset()
     hits: list[Hit] = field(default_factory=list)
     marks: list[tuple[UUID, str]] = field(default_factory=list)
@@ -70,9 +71,11 @@ class FakeLibrary:
         limit: int,
         min_score: float,
         sources: frozenset[str],
+        owner_id: object,
     ) -> list[Hit]:
         self.last_permissions = permissions
         self.last_sources = sources
+        self.last_owner = str(owner_id)
         return self.hits
 
 
@@ -259,3 +262,16 @@ async def test_search_returns_citations() -> None:
     assert payload["results"][0]["source_id"] == str(hit.source_id)
     assert payload["results"][0]["score"] == 0.82
     assert "task:item:view" in payload["permissions"]  # type: ignore[operator]
+
+
+async def test_search_is_scoped_to_the_caller_for_personal_documents() -> None:
+    store = FakeLibrary()
+    scope = _scope("task:item:view")
+    await search_library(
+        store=store,
+        embedder=StubEmbedder(dimension=32),
+        scope=scope,  # type: ignore[arg-type]
+        query="what did I do",
+        settings=_settings(),
+    )
+    assert store.last_owner == str(scope.user_id)  # type: ignore[attr-defined]
